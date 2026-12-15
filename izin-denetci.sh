@@ -52,5 +52,63 @@ ayarlari_yukle() {
     log_yaz "BILGI" "Ayarlar yüklendi ($AYAR_DOSYASI), hedef dizin: $HEDEF_DIZIN"
 }
 
+# ---------------------------------------------------------------
+# dizin_kontrol DIZIN
+#   Taranacak dizinin var olduğunu ve okunabildiğini denetler.
+# ---------------------------------------------------------------
+dizin_kontrol() {
+    local dizin="$1"
+    if [ -z "$dizin" ]; then
+        hata_ver "Dizin belirtilmedi."
+        return 1
+    elif [ ! -d "$dizin" ]; then
+        hata_ver "Dizin bulunamadı: $dizin"
+        return 1
+    elif [ ! -r "$dizin" ]; then
+        hata_ver "Dizini okuma izniniz yok: $dizin"
+        return 1
+    fi
+    return 0
+}
+
+# ---------------------------------------------------------------
+# find_calistir DIZIN [find ifadeleri...]
+#   HARIC_DIZINLER dizisindeki dizinleri atlayarak find çalıştırır.
+#   Erişilemeyen alt dizinlerin hataları log dosyasına gider (2>>).
+# ---------------------------------------------------------------
+find_calistir() {
+    local dizin="$1"
+    shift
+    local atla=()
+    local ad
+
+    # Dizideki her ad için "-name AD -o" parçası ekle
+    for ad in "${HARIC_DIZINLER[@]}"; do
+        atla+=(-name "$ad" -o)
+    done
+
+    if [ ${#atla[@]} -gt 0 ]; then
+        unset 'atla[${#atla[@]}-1]'          # sondaki fazla -o'yu sil
+        find "$dizin" -type d \( "${atla[@]}" \) -prune -o "$@" 2>> "$LOG_DOSYASI"
+    else
+        find "$dizin" "$@" 2>> "$LOG_DOSYASI"
+    fi
+}
+
+# ---------------------------------------------------------------
+# tara_herkese_yazilabilir DIZIN
+#   Herkesin yazabildiği (o+w) dosya ve dizinleri listeler.
+#   Çıktı biçimi: IZIN SAHIP YOL
+# ---------------------------------------------------------------
+tara_herkese_yazilabilir() {
+    local dizin="${1:-$HEDEF_DIZIN}"
+    dizin_kontrol "$dizin" || return 1
+
+    log_yaz "BILGI" "Herkese yazılabilir dosya taraması: $dizin"
+    # Yapışkan bitli (sticky, örn. /tmp) dizinler güvenli sayılır, atlanır
+    find_calistir "$dizin" -perm -0002 ! \( -type d -perm -1000 \) \
+        ! -type l -printf '%m %u %p\n'
+}
+
 # --- Ana akış ---
 ayarlari_yukle
