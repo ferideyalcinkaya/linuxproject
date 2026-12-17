@@ -266,5 +266,78 @@ sahip_degistir() {
     return "$sonuc"
 }
 
+# ---------------------------------------------------------------
+# sablon_dizini_uygun_mu DIZIN
+#   Şablonun zarar vereceği yerleri reddeder: sistem dizinleri,
+#   ev dizininin kökü (içinde .ssh vardır) ve anahtar dizinleri.
+# ---------------------------------------------------------------
+sablon_dizini_uygun_mu() {
+    local tam_yol
+    dizin_kontrol "$1" || return 1
+    tam_yol="$(realpath -- "$1")" || return 1
+
+    if [[ "$tam_yol" =~ ^/(etc|usr|boot|dev|proc|sys|run|bin|sbin|lib[^/]*)(/|$) ]] ||
+       [[ "$tam_yol" =~ ^/(var|opt|srv|root|tmp)?$ ]] ||
+       [[ "$tam_yol" =~ ^/home(/[^/]+)?$ ]] ||
+       [[ "$tam_yol" =~ /\.(ssh|gnupg)(/|$) ]] ||
+       [ "$tam_yol" = "$(realpath -- "$HOME")" ]; then
+        hata_ver "Güvenlik nedeniyle bu dizine şablon uygulanamaz: $tam_yol"
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------
+# sablon_adaylari DIZIN TUR IZIN
+#   İzni şablona uymayan dizinleri (TUR=d) veya dosyaları (TUR=f) bulur.
+#   Yollar, boşluklu adlar bozulmasın diye \0 ile ayrılır.
+# ---------------------------------------------------------------
+sablon_adaylari() {
+    local dizin="$1" tur="$2" izin="$3"
+    local kosul=(-type "$tur" ! -perm "$izin")
+
+    # chmod 755, dizindeki setgid bitini silmez; 2755 de uygun sayılır
+    if [ "$tur" = "d" ] && [ ${#izin} -eq 3 ]; then
+        kosul+=(! -perm "2$izin")
+    fi
+    find_calistir "$dizin" "${kosul[@]}" -print0
+}
+
+# ---------------------------------------------------------------
+# sablon_uygula DIZIN [onizle]
+#   Dizinlere SABLON_DIZIN_IZNI, dosyalara SABLON_DOSYA_IZNI uygular.
+#   İkinci parametre "onizle" ise hiçbir şeyi değiştirmeden listeler.
+# ---------------------------------------------------------------
+sablon_uygula() {
+    local dizin="$1" kip="${2:-uygula}"
+    local tur izin sonuc=0 toplam=0
+    local adaylar=()
+
+    # Yanlışlıkla tüm hedef dizin değişmesin diye varsayılan dizin yok
+    sablon_dizini_uygun_mu "$dizin" || return 1
+    izin_gecerli_mi "$SABLON_DIZIN_IZNI" || return 1
+    izin_gecerli_mi "$SABLON_DOSYA_IZNI" || return 1
+    log_yaz "BILGI" "İzin şablonu ($kip): $dizin"
+
+    for tur in d f; do
+        case "$tur" in
+            d) izin="$SABLON_DIZIN_IZNI" ;;
+            f) izin="$SABLON_DOSYA_IZNI" ;;
+        esac
+
+        mapfile -d '' -t adaylar < <(sablon_adaylari "$dizin" "$tur" "$izin")
+        [ ${#adaylar[@]} -eq 0 ] && continue
+        toplam=$((toplam + ${#adaylar[@]}))
+
+        if [ "$kip" = "onizle" ]; then
+            stat -c "%a -> $izin  %n" -- "${adaylar[@]}"
+        else
+            izin_degistir "$izin" "${adaylar[@]}" || sonuc=1
+        fi
+    done
+
+    echo "Şablona uymayan öğe sayısı: $toplam"
+    return "$sonuc"
+}
+
 # --- Ana akış ---
 ayarlari_yukle
