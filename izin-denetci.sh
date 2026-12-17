@@ -124,5 +124,48 @@ tara_sahipsiz() {
     find_calistir "$dizin" \( -nouser -o -nogroup \) -printf '%m %u:%g %p\n'
 }
 
+# ---------------------------------------------------------------
+# betik_mi DOSYA
+#   Dosya "#!" ile başlıyorsa veya uzantısı BETIK_UZANTILARI
+#   dizisindeyse 0 (evet), değilse 1 (hayır) döndürür.
+# ---------------------------------------------------------------
+betik_mi() {
+    local dosya="$1"
+    local ilk_iki="" uzanti
+
+    # Okuma izni yoksa yalnızca uzantıya bakılır
+    if [ -r "$dosya" ]; then
+        IFS= read -r -n 2 ilk_iki < "$dosya"
+        [ "$ilk_iki" = "#!" ] && return 0
+    fi
+
+    for uzanti in "${BETIK_UZANTILARI[@]}"; do
+        [[ "$dosya" == *."$uzanti" ]] && return 0
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------
+# tara_calistirilabilir_betikler DIZIN
+#   Çalıştırma izni olan betikleri listeler. Derlenmiş programlar
+#   betik olmadığı için listeye girmez.
+#   Çıktı biçimi: IZIN SAHIP YOL
+# ---------------------------------------------------------------
+tara_calistirilabilir_betikler() {
+    local dizin="${1:-$HEDEF_DIZIN}"
+    local satir
+    dizin_kontrol "$dizin" || return 1
+
+    log_yaz "BILGI" "Çalıştırılabilir betik taraması: $dizin"
+    # -perm /111: sahip, grup veya diğerlerinden en az birinde x izni var
+    find_calistir "$dizin" -type f -perm /111 -printf '%m %u %p\0' |
+        while IFS= read -r -d '' satir; do
+            # İlk iki alanı (izin ve sahip) atınca dosya yolu kalır
+            if betik_mi "${satir#* * }"; then
+                printf '%s\n' "$satir"
+            fi
+        done
+}
+
 # --- Ana akış ---
 ayarlari_yukle
