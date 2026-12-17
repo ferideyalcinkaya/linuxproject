@@ -355,5 +355,44 @@ sablon_uygula() {
     return "$sonuc"
 }
 
+# ---------------------------------------------------------------
+# yardim_goster
+#   Kullanılabilen komut satırı parametrelerini yazar.
+# ---------------------------------------------------------------
+yardim_goster() {
+    cat <<YARDIM
+Kullanım: $(basename "$0") [SEÇENEK]
+
+Seçenekler:
+  --yardim    Bu yardım metnini gösterir
+
+Ayar dosyası: $AYAR_DOSYASI
+YARDIM
+}
+
+# ---------------------------------------------------------------
+# ana PARAMETRE...
+#   İlk parametreye göre yapılacak işi seçer.
+# ---------------------------------------------------------------
+ana() {
+    ayarlari_yukle
+
+    case "${1:-}" in
+        ""|--yardim)
+            yardim_goster
+            ;;
+        *)
+            hata_ver "Geçersiz parametre: $1 (seçenekler için: --yardim)"
+            return 2
+            ;;
+    esac
+}
+
 # --- Ana akış ---
-ayarlari_yukle
+# Betik doğrudan çalıştırıldıysa parametreleri işle; "source" ile
+# yüklendiyse yalnızca ayarları oku (fonksiyonları tek tek denemek için).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    ana "$@"
+else
+    ayarlari_yukle
+fi
