@@ -82,13 +82,14 @@ dizin_kontrol() {
 # ---------------------------------------------------------------
 # find_calistir DIZIN [find ifadeleri...]
 #   HARIC_DIZINLER dizisindeki dizinleri atlayarak find çalıştırır.
-#   Erişilemeyen alt dizinlerin hataları log dosyasına gider (2>>).
+#   Erişilemeyen alt dizinlerin hataları log dosyasına gider (2>>);
+#   tarama başarısız sayılmaz, kullanıcıya uyarı verilir.
 # ---------------------------------------------------------------
 find_calistir() {
     local dizin="$1"
     shift
     local atla=()
-    local ad
+    local ad kod=0
 
     # Dizideki her ad için "-name AD -o" parçası ekle
     for ad in "${HARIC_DIZINLER[@]}"; do
@@ -97,10 +98,17 @@ find_calistir() {
 
     if [ ${#atla[@]} -gt 0 ]; then
         unset 'atla[${#atla[@]}-1]'          # sondaki fazla -o'yu sil
-        find "$dizin" -type d \( "${atla[@]}" \) -prune -o "$@" 2>> "$LOG_DOSYASI"
+        find "$dizin" -type d \( "${atla[@]}" \) -prune -o "$@" 2>> "$LOG_DOSYASI" || kod=$?
     else
-        find "$dizin" "$@" 2>> "$LOG_DOSYASI"
+        find "$dizin" "$@" 2>> "$LOG_DOSYASI" || kod=$?
     fi
+
+    # find, tek bir alt dizini okuyamasa bile 0 dışında kod döndürür
+    if [ "$kod" -ne 0 ]; then
+        echo "UYARI: Bazı dizinler okunamadı, sonuç eksik olabilir. Ayrıntı: $LOG_DOSYASI" >&2
+        log_yaz "UYARI" "Tarama eksik olabilir (find çıkış kodu: $kod): $dizin"
+    fi
+    return 0
 }
 
 # ---------------------------------------------------------------
