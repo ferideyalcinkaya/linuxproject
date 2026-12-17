@@ -19,8 +19,8 @@ tek bir betikte toplanır; üç farklı arayüz aynı fonksiyonları kullanır.
 
 ## Planlanan Özellikler
 
-- [ ] Herkese yazılabilir (world-writable) dosyaları bulma
-- [ ] Sahibi veya grubu olmayan dosyaları bulma
+- [x] Herkese yazılabilir (world-writable) dosyaları bulma
+- [x] Sahibi veya grubu olmayan dosyaları bulma
 - [ ] Çalıştırma izni olan betikleri bulma
 - [ ] Seçilen dosyaların izinlerini ve sahibini değiştirme (`chmod`, `chown`)
 - [ ] Bir dizine izin şablonu uygulama (dizinler 755, dosyalar 644)

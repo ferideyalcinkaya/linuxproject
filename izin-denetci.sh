@@ -110,5 +110,19 @@ tara_herkese_yazilabilir() {
         ! -type l -printf '%m %u %p\n'
 }
 
+# ---------------------------------------------------------------
+# tara_sahipsiz DIZIN
+#   Sahibi veya grubu sistemde kayıtlı olmayan dosyaları listeler.
+#   (Örn. silinen bir kullanıcıdan geriye kalan dosyalar.)
+#   Çıktı biçimi: IZIN SAHIP:GRUP YOL  (kayıtsız olanlar sayı görünür)
+# ---------------------------------------------------------------
+tara_sahipsiz() {
+    local dizin="${1:-$HEDEF_DIZIN}"
+    dizin_kontrol "$dizin" || return 1
+
+    log_yaz "BILGI" "Sahipsiz dosya taraması: $dizin"
+    find_calistir "$dizin" \( -nouser -o -nogroup \) -printf '%m %u:%g %p\n'
+}
+
 # --- Ana akış ---
 ayarlari_yukle
