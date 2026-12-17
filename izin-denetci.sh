@@ -167,5 +167,104 @@ tara_calistirilabilir_betikler() {
         done
 }
 
+# ---------------------------------------------------------------
+# izin_gecerli_mi IZIN
+#   İznin 3 veya 4 haneli sekizlik sayı olduğunu denetler (644, 1777).
+# ---------------------------------------------------------------
+izin_gecerli_mi() {
+    if [[ ! "$1" =~ ^[0-7]{3,4}$ ]]; then
+        hata_ver "Geçersiz izin: '$1' (örnek: 644, 755)"
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------
+# izin_degistir IZIN DOSYA...
+#   Verilen dosyaların iznini chmod ile değiştirir.
+#   Bir dosyada hata olsa da kalanlara devam eder, sonunda 1 döndürür.
+# ---------------------------------------------------------------
+izin_degistir() {
+    local izin="$1"
+    shift
+    local dosya eski sonuc=0
+
+    izin_gecerli_mi "$izin" || return 1
+    if [ $# -eq 0 ]; then
+        hata_ver "İzni değiştirilecek dosya seçilmedi."
+        return 1
+    fi
+
+    for dosya in "$@"; do
+        # chmod bağlantının kendisini değil hedefini değiştirir, bu yüzden atla
+        if [ -L "$dosya" ]; then
+            hata_ver "Sembolik bağlantı atlandı: $dosya"
+            sonuc=1
+            continue
+        elif [ ! -e "$dosya" ]; then
+            hata_ver "Dosya bulunamadı: $dosya"
+            sonuc=1
+            continue
+        fi
+
+        eski="$(stat -c '%a' -- "$dosya")"
+        if chmod -- "$izin" "$dosya" 2>> "$LOG_DOSYASI"; then
+            echo "$eski -> $izin  $dosya"
+            log_yaz "BILGI" "İzin değişti: $eski -> $izin $dosya"
+        else
+            hata_ver "İzin değiştirilemedi (yetkiniz var mı?): $dosya"
+            sonuc=1
+        fi
+    done
+    return "$sonuc"
+}
+
+# ---------------------------------------------------------------
+# sahip_degistir SAHIP[:GRUP] DOSYA...
+#   Verilen dosyaların sahibini (ve istenirse grubunu) değiştirir.
+#   chown yönetici yetkisi ister.
+# ---------------------------------------------------------------
+sahip_degistir() {
+    local yeni="$1"
+    shift
+    local kullanici="${yeni%%:*}"
+    local dosya eski sonuc=0
+
+    if [ "$EUID" -ne 0 ]; then
+        hata_ver "Sahip değiştirmek için yönetici yetkisi gerekir (sudo ile çalıştırın)."
+        return 1
+    elif [[ ! "$yeni" =~ ^[^:]+(:[^:]+)?$ ]]; then
+        hata_ver "Geçersiz sahip: '$yeni' (örnek: ali veya ali:ogrenci)"
+        return 1
+    elif ! getent passwd "$kullanici" > /dev/null; then
+        hata_ver "Kullanıcı bulunamadı: $kullanici"
+        return 1
+    elif [[ "$yeni" == *:* ]] && ! getent group "${yeni#*:}" > /dev/null; then
+        hata_ver "Grup bulunamadı: ${yeni#*:}"
+        return 1
+    elif [ $# -eq 0 ]; then
+        hata_ver "Sahibi değiştirilecek dosya seçilmedi."
+        return 1
+    fi
+
+    for dosya in "$@"; do
+        if [ ! -e "$dosya" ] && [ ! -L "$dosya" ]; then
+            hata_ver "Dosya bulunamadı: $dosya"
+            sonuc=1
+            continue
+        fi
+
+        eski="$(stat -c '%U:%G' -- "$dosya")"
+        # -h: sembolik bağlantıysa hedefini değil bağlantının kendisini değiştir
+        if chown -h -- "$yeni" "$dosya" 2>> "$LOG_DOSYASI"; then
+            echo "$eski -> $yeni  $dosya"
+            log_yaz "BILGI" "Sahip değişti: $eski -> $yeni $dosya"
+        else
+            hata_ver "Sahip değiştirilemedi: $dosya"
+            sonuc=1
+        fi
+    done
+    return "$sonuc"
+}
+
 # --- Ana akış ---
 ayarlari_yukle

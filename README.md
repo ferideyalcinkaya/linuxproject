@@ -22,7 +22,7 @@ tek bir betikte toplanır; üç farklı arayüz aynı fonksiyonları kullanır.
 - [x] Herkese yazılabilir (world-writable) dosyaları bulma
 - [x] Sahibi veya grubu olmayan dosyaları bulma
 - [x] Çalıştırma izni olan betikleri bulma
-- [ ] Seçilen dosyaların izinlerini ve sahibini değiştirme (`chmod`, `chown`)
+- [x] Seçilen dosyaların izinlerini ve sahibini değiştirme (`chmod`, `chown`)
 - [ ] Bir dizine izin şablonu uygulama (dizinler 755, dosyalar 644)
 - [ ] Riskli dosyaların listesini içeren rapor üretme
 - [ ] Raporu cron ile otomatik zamanlama
