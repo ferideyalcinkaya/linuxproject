@@ -49,6 +49,14 @@ ayarlari_yukle() {
         exit 1
     fi
 
+    # Log dosyası yazılabilir değilse (örn. sahibi root ise) baştan dur.
+    # Yoksa "2>> log" kullanan find ve chmod komutları hiç çalışmaz.
+    if ! { : >> "$LOG_DOSYASI"; } 2>/dev/null; then
+        echo "HATA: Log dosyasına yazılamıyor: $LOG_DOSYASI" >&2
+        echo "Dosyanın sahibini ve iznini denetleyin: ls -l \"$LOG_DOSYASI\"" >&2
+        exit 1
+    fi
+
     log_yaz "BILGI" "Ayarlar yüklendi ($AYAR_DOSYASI), hedef dizin: $HEDEF_DIZIN"
 }
 
