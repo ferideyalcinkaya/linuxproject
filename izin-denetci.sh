@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # izin-denetci.sh - Pardus için dosya izin denetçisi
-# Kullanım: ./izin-denetci.sh [--gui | --tui | --rapor [DIZIN] | --cron-ekle | --cron-kaldir | --cron-durum | --yardim]
+# Kullanım: ./izin-denetci.sh [--gui | --tui | --tara | --rapor [DIZIN] | --cron-ekle | --cron-kaldir | --cron-durum | --yardim]
 #
 
 # Betiğin bulunduğu dizin (ayar dosyası da burada aranır)
@@ -356,6 +356,46 @@ sablon_uygula() {
 }
 
 # ---------------------------------------------------------------
+# tara_goster [TUR] [DIZIN]
+#   Seçilen taramayı çalıştırıp sonucu ekrana başlıkla yazar.
+#   TUR: yazilabilir, sahipsiz, betik veya hepsi (varsayılan: hepsi)
+# ---------------------------------------------------------------
+tara_goster() {
+    local tur="${1:-hepsi}" dizin="${2:-$HEDEF_DIZIN}"
+    local secilenler=() t sonuc adet
+
+    case "$tur" in
+        yazilabilir|sahipsiz|betik) secilenler=("$tur") ;;
+        hepsi) secilenler=(yazilabilir sahipsiz betik) ;;
+        *)
+            hata_ver "Geçersiz tarama türü: '$tur' (yazilabilir, sahipsiz, betik, hepsi)"
+            return 1
+            ;;
+    esac
+    dizin_kontrol "$dizin" || return 1
+
+    for t in "${secilenler[@]}"; do
+        case "$t" in
+            yazilabilir) echo "=== Herkese yazılabilir dosyalar ==="
+                         sonuc="$(tara_herkese_yazilabilir "$dizin")" ;;
+            sahipsiz)    echo "=== Sahibi veya grubu olmayan dosyalar ==="
+                         sonuc="$(tara_sahipsiz "$dizin")" ;;
+            betik)       echo "=== Çalıştırma izni olan betikler ==="
+                         sonuc="$(tara_calistirilabilir_betikler "$dizin")" ;;
+        esac
+
+        if [ -z "$sonuc" ]; then
+            echo "Bulunamadı."
+        else
+            printf '%s\n' "$sonuc"
+            adet=$(printf '%s\n' "$sonuc" | wc -l)
+            echo "($adet öğe)"
+        fi
+        echo
+    done
+}
+
+# ---------------------------------------------------------------
 # rapor_uret [DIZIN]
 #   Üç taramayı da çalıştırır, riskli dosyaların listesini tarihli
 #   bir rapor dosyasına yazar. Rapor dosyasının yolunu ekrana basar.
@@ -569,6 +609,9 @@ yardim_goster() {
 Kullanım: $(basename "$0") [SEÇENEK]
 
 Seçenekler:
+  --tara [TUR] [DIZIN]
+                    Riskli dosyaları ekrana listeler. TUR: yazilabilir,
+                    sahipsiz, betik veya hepsi (varsayılan: hepsi)
   --rapor [DIZIN]   Riskli dosyaların raporunu üretir (dizin verilmezse
                     ayar dosyasındaki HEDEF_DIZIN taranır)
   --cron-ekle [ZAMAN] [DIZIN]
@@ -590,6 +633,9 @@ ana() {
     ayarlari_yukle
 
     case "${1:-}" in
+        --tara)
+            tara_goster "${2:-}" "${3:-}" || return 1
+            ;;
         --rapor)
             rapor_uret "${2:-}" || return 1
             ;;
