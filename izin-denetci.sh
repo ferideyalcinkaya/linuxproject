@@ -435,6 +435,132 @@ rapor_uret() {
 }
 
 # ---------------------------------------------------------------
+# Cron ile zamanlama
+#   Araç, crontab'a kendi satırını bu işaretle ekler; böylece
+#   kullanıcının diğer cron görevlerine hiç dokunmadan bulup siler.
+# ---------------------------------------------------------------
+CRON_ISARETI="# izin-denetci otomatik rapor"
+
+# ---------------------------------------------------------------
+# cron_hazir_mi
+#   crontab komutunun kurulu olduğunu denetler.
+# ---------------------------------------------------------------
+cron_hazir_mi() {
+    if ! command -v crontab > /dev/null 2>&1; then
+        hata_ver "crontab komutu bulunamadı. Kurmak için: sudo apt install cron"
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------
+# cron_zamani_gecerli_mi ZAMAN
+#   "dakika saat gün ay haftagünü" biçimini (5 alan) veya
+#   @daily gibi kısaltmaları kabul eder.
+# ---------------------------------------------------------------
+cron_zamani_gecerli_mi() {
+    local alan='[0-9*/,-]+'
+    if [[ "$1" =~ ^@(hourly|daily|weekly|monthly|yearly)$ ]] ||
+       [[ "$1" =~ ^$alan\ +$alan\ +$alan\ +$alan\ +$alan$ ]]; then
+        return 0
+    fi
+    hata_ver "Geçersiz cron zamanı: '$1' (örnek: \"30 2 * * *\" veya @daily)"
+    return 1
+}
+
+# ---------------------------------------------------------------
+# cron_mevcut_satir
+#   Crontab'daki bu araca ait satırı yazar, yoksa 1 döndürür.
+# ---------------------------------------------------------------
+cron_mevcut_satir() {
+    # Kullanıcının hiç crontab'ı yoksa "crontab -l" hata verir; boş sayılır
+    crontab -l 2>/dev/null | grep -F -- "$CRON_ISARETI"
+}
+
+# ---------------------------------------------------------------
+# cron_ekle [ZAMAN] [DIZIN]
+#   Rapor üretimini crontab'a ekler. Zaman verilmezse CRON_ZAMANI,
+#   dizin verilmezse HEDEF_DIZIN kullanılır. Eski kayıt varsa
+#   yenisiyle değiştirilir (aynı görev iki kez eklenmez).
+# ---------------------------------------------------------------
+cron_ekle() {
+    local zaman="${1:-$CRON_ZAMANI}"
+    local dizin="${2:-$HEDEF_DIZIN}"
+    local betik satir
+
+    cron_hazir_mi || return 1
+    cron_zamani_gecerli_mi "$zaman" || return 1
+    dizin_kontrol "$dizin" || return 1
+
+    betik="$BETIK_DIZINI/$(basename "${BASH_SOURCE[0]}")"
+    dizin="$(realpath -- "$dizin")"
+
+    # Boşluklu yollar bozulmasın diye %q ile kabuğa uygun hale getir.
+    # Cron'un çıktısı (uyarılar dahil) aracın log dosyasına eklenir.
+    satir="$zaman $(printf '%q' "$betik") --rapor $(printf '%q' "$dizin")"
+    satir+=" >> $(printf '%q' "$LOG_DOSYASI") 2>&1"
+    # Cron, komuttaki % işaretini satır sonu sayar; kaçış karakteri ekle
+    satir="${satir//%/\\%} $CRON_ISARETI"
+
+    # Eski satırı süz, yenisini ekle, hepsini crontab'a geri yükle
+    if ! { crontab -l 2>/dev/null | grep -vF -- "$CRON_ISARETI"; echo "$satir"; } | crontab - 2>> "$LOG_DOSYASI"; then
+        hata_ver "Crontab güncellenemedi (cron kullanımınız kısıtlı olabilir)."
+        return 1
+    fi
+
+    log_yaz "BILGI" "Cron görevi eklendi: $satir"
+    echo "Otomatik rapor zamanlandı: $zaman"
+    echo "Taranacak dizin: $dizin"
+}
+
+# ---------------------------------------------------------------
+# cron_kaldir
+#   Bu araca ait cron satırını siler; diğer görevler korunur.
+# ---------------------------------------------------------------
+cron_kaldir() {
+    local kalan kod=0
+
+    cron_hazir_mi || return 1
+    if ! cron_mevcut_satir > /dev/null; then
+        echo "Zamanlanmış bir rapor görevi yok."
+        return 0
+    fi
+
+    kalan="$(crontab -l 2>/dev/null | grep -vF -- "$CRON_ISARETI")"
+    # Başka görev kalmadıysa crontab'ı tamamen sil, kaldıysa onları yükle
+    if [ -z "$kalan" ]; then
+        crontab -r 2>> "$LOG_DOSYASI" || kod=$?
+    else
+        printf '%s\n' "$kalan" | crontab - 2>> "$LOG_DOSYASI" || kod=$?
+    fi
+
+    if [ "$kod" -ne 0 ]; then
+        hata_ver "Cron görevi kaldırılamadı."
+        return 1
+    fi
+    log_yaz "BILGI" "Cron görevi kaldırıldı"
+    echo "Otomatik rapor görevi kaldırıldı."
+}
+
+# ---------------------------------------------------------------
+# cron_durum
+#   Zamanlanmış görev varsa zamanını ve satırını gösterir.
+# ---------------------------------------------------------------
+cron_durum() {
+    local satir
+
+    cron_hazir_mi || return 1
+    if satir="$(cron_mevcut_satir)"; then
+        echo "Otomatik rapor: AÇIK"
+        # Satırın başındaki zaman bölümünü (komuttan önceki kısım) ayıkla
+        echo "Zaman: $(sed -E 's#^(@[a-z]+|([^ ]+ +){4}[^ ]+) +.*#\1#' <<< "$satir")"
+        echo "Satır: $satir"
+    else
+        echo "Otomatik rapor: KAPALI"
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------
 # yardim_goster
 #   Kullanılabilen komut satırı parametrelerini yazar.
 # ---------------------------------------------------------------
