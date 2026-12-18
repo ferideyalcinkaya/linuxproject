@@ -356,6 +356,85 @@ sablon_uygula() {
 }
 
 # ---------------------------------------------------------------
+# rapor_uret [DIZIN]
+#   Üç taramayı da çalıştırır, riskli dosyaların listesini tarihli
+#   bir rapor dosyasına yazar. Rapor dosyasının yolunu ekrana basar.
+# ---------------------------------------------------------------
+rapor_uret() {
+    local dizin="${1:-$HEDEF_DIZIN}"
+    local rapor_dosyasi gecici tumu i adet toplam=0 tum_izinli
+    # Bölüm başlıkları ve onları üreten tarama fonksiyonları (paralel diziler)
+    local basliklar=("Herkese yazılabilir dosyalar"
+                     "Sahibi veya grubu olmayan dosyalar"
+                     "Çalıştırma izni olan betikler")
+    local taramalar=(tara_herkese_yazilabilir
+                     tara_sahipsiz
+                     tara_calistirilabilir_betikler)
+
+    dizin_kontrol "$dizin" || return 1
+    rapor_dosyasi="$RAPOR_DIZINI/rapor_$(date '+%Y-%m-%d_%H-%M-%S').txt"
+
+    if ! gecici="$(mktemp)" || ! tumu="$(mktemp)"; then
+        hata_ver "Geçici dosya oluşturulamadı."
+        rm -f "$gecici"
+        return 1
+    fi
+    # Ctrl+C ile yarıda kesilirse geçici dosyalar geride kalmasın
+    trap 'rm -f "$gecici" "$tumu" "$rapor_dosyasi.tmp"; exit 130' INT TERM
+
+    log_yaz "BILGI" "Rapor hazırlanıyor: $dizin"
+    {
+        echo "İZİN DENETÇİSİ RAPORU"
+        echo "Tarih     : $(date '+%d.%m.%Y %H:%M:%S')"
+        echo "Dizin     : $dizin"
+        echo "Hazırlayan: $(id -un)@$(hostname)"
+
+        for i in "${!taramalar[@]}"; do
+            "${taramalar[$i]}" "$dizin" > "$gecici"
+            adet=$(wc -l < "$gecici")
+            cat "$gecici" >> "$tumu"
+            toplam=$((toplam + adet))
+
+            echo
+            echo "=== ${basliklar[$i]} ($adet) ==="
+            if [ "$adet" -eq 0 ]; then
+                echo "Bulunamadı."
+            else
+                echo "İZİN  SAHİP  YOL"
+                cat "$gecici"
+            fi
+
+            # Herkese yazılabilir dosyalar arasında 777 ve 666 olanlar en risklisi
+            if [ "$i" -eq 0 ] && [ "$adet" -gt 0 ]; then
+                tum_izinli=$(grep -cE '^[0-7]?(777|666) ' "$gecici")
+                echo "--> Bunlardan $tum_izinli tanesi herkese tam açık (777/666)."
+            fi
+        done
+
+        echo
+        echo "=== Özet ==="
+        echo "Toplam kayıt       : $toplam"
+        # Bir dosya birden çok bölümde görünebilir; yolları tekilleştirip say
+        echo "Farklı riskli dosya: $(cut -d' ' -f3- "$tumu" | sort -u | wc -l)"
+        echo "Sahiplere göre riskli kayıt sayısı (ilk 5):"
+        # Tüm bölümlerdeki satırlardan sahip adını al, say, çoktan aza sırala
+        grep -E '^[0-7]{3,4} ' "$tumu" |
+            awk '{ split($2, s, ":"); print s[1] }' | sort | uniq -c | sort -rn | head -5
+    } > "$rapor_dosyasi.tmp"
+    local kod=$?
+    rm -f "$gecici" "$tumu"
+    trap - INT TERM
+    if [ "$kod" -ne 0 ] || ! mv -- "$rapor_dosyasi.tmp" "$rapor_dosyasi" 2>> "$LOG_DOSYASI"; then
+        rm -f "$rapor_dosyasi.tmp"
+        hata_ver "Rapor dosyası yazılamadı: $rapor_dosyasi"
+        return 1
+    fi
+
+    log_yaz "BILGI" "Rapor oluşturuldu ($toplam riskli öğe): $rapor_dosyasi"
+    echo "$rapor_dosyasi"
+}
+
+# ---------------------------------------------------------------
 # yardim_goster
 #   Kullanılabilen komut satırı parametrelerini yazar.
 # ---------------------------------------------------------------
