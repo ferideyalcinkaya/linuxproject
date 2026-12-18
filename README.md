@@ -24,7 +24,7 @@ tek bir betikte toplanır; üç farklı arayüz aynı fonksiyonları kullanır.
 - [x] Çalıştırma izni olan betikleri bulma
 - [x] Seçilen dosyaların izinlerini ve sahibini değiştirme (`chmod`, `chown`)
 - [x] Bir dizine izin şablonu uygulama (dizinler 755, dosyalar 644)
-- [ ] Riskli dosyaların listesini içeren rapor üretme
+- [x] Riskli dosyaların listesini içeren rapor üretme
 - [ ] Raporu cron ile otomatik zamanlama
 - [ ] Yapılan işlemlerin tarihli log kaydı
 
