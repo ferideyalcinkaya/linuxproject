@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # izin-denetci.sh - Pardus için dosya izin denetçisi
-# Kullanım: ./izin-denetci.sh [--gui | --tui | --rapor [DIZIN] | --yardim]
+# Kullanım: ./izin-denetci.sh [--gui | --tui | --rapor [DIZIN] | --cron-ekle | --cron-kaldir | --cron-durum | --yardim]
 #
 
 # Betiğin bulunduğu dizin (ayar dosyası da burada aranır)
@@ -571,6 +571,11 @@ Kullanım: $(basename "$0") [SEÇENEK]
 Seçenekler:
   --rapor [DIZIN]   Riskli dosyaların raporunu üretir (dizin verilmezse
                     ayar dosyasındaki HEDEF_DIZIN taranır)
+  --cron-ekle [ZAMAN] [DIZIN]
+                    Raporu cron ile zamanlar (varsayılan zaman: CRON_ZAMANI,
+                    örnek: "30 2 * * *" veya @daily)
+  --cron-kaldir     Zamanlanmış rapor görevini kaldırır
+  --cron-durum      Zamanlanmış görev olup olmadığını gösterir
   --yardim          Bu yardım metnini gösterir
 
 Ayar dosyası: $AYAR_DOSYASI
@@ -587,6 +592,15 @@ ana() {
     case "${1:-}" in
         --rapor)
             rapor_uret "${2:-}" || return 1
+            ;;
+        --cron-ekle)
+            cron_ekle "${2:-}" "${3:-}" || return 1
+            ;;
+        --cron-kaldir)
+            cron_kaldir || return 1
+            ;;
+        --cron-durum)
+            cron_durum || return 1
             ;;
         ""|--yardim)
             yardim_goster
