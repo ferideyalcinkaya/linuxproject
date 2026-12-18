@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # izin-denetci.sh - Pardus için dosya izin denetçisi
-# Kullanım: ./izin-denetci.sh [--gui | --tui | --tara | --rapor [DIZIN] | --cron-ekle | --cron-kaldir | --cron-durum | --yardim]
+# Kullanım: ./izin-denetci.sh [--gui | --tui | --tara | --izin | --sahip |
+#           --sablon | --rapor | --cron-ekle | --cron-kaldir | --cron-durum | --yardim]
 #
 
 # Betiğin bulunduğu dizin (ayar dosyası da burada aranır)
@@ -356,6 +357,54 @@ sablon_uygula() {
 }
 
 # ---------------------------------------------------------------
+# sablon_onayla_uygula DIZIN [--onizle | --evet]
+#   CLI için şablon akışı: önce değişecekleri gösterir, onay alırsa
+#   uygular. --onizle yalnızca gösterir, --evet onay sormadan uygular.
+#   Terminal yoksa (örn. betik içinden) --evet olmadan uygulamaz.
+# ---------------------------------------------------------------
+sablon_onayla_uygula() {
+    local dizin="$1" secenek="${2:-}" cevap
+
+    if [ -z "$dizin" ]; then
+        hata_ver "Şablon uygulanacak dizin belirtilmedi (örnek: --sablon ~/paylasim)"
+        return 1
+    fi
+
+    case "$secenek" in
+        --onizle)
+            sablon_uygula "$dizin" onizle
+            return
+            ;;
+        --evet)
+            sablon_uygula "$dizin"
+            return
+            ;;
+        "") ;;
+        *)
+            hata_ver "Geçersiz seçenek: '$secenek' (--onizle veya --evet)"
+            return 1
+            ;;
+    esac
+
+    sablon_uygula "$dizin" onizle || return 1
+    if [ ! -t 0 ]; then
+        hata_ver "Onay alınamadı (terminal yok). Onaysız uygulamak için --evet ekleyin."
+        return 1
+    fi
+
+    read -r -p "Bu değişiklikler uygulansın mı? [e/H] " cevap
+    case "$cevap" in
+        [eE]|[eE][vV][eE][tT])
+            sablon_uygula "$dizin"
+            ;;
+        *)
+            echo "İptal edildi, hiçbir izin değiştirilmedi."
+            log_yaz "BILGI" "İzin şablonu kullanıcı tarafından iptal edildi: $dizin"
+            ;;
+    esac
+}
+
+# ---------------------------------------------------------------
 # tara_goster [TUR] [DIZIN]
 #   Seçilen taramayı çalıştırıp sonucu ekrana başlıkla yazar.
 #   TUR: yazilabilir, sahipsiz, betik veya hepsi (varsayılan: hepsi)
@@ -612,6 +661,13 @@ Seçenekler:
   --tara [TUR] [DIZIN]
                     Riskli dosyaları ekrana listeler. TUR: yazilabilir,
                     sahipsiz, betik veya hepsi (varsayılan: hepsi)
+  --izin IZIN DOSYA...
+                    Dosyaların iznini değiştirir (örnek: --izin 644 a.txt)
+  --sahip SAHIP[:GRUP] DOSYA...
+                    Dosyaların sahibini değiştirir (sudo gerekir)
+  --sablon DIZIN [--onizle | --evet]
+                    Dizinlere SABLON_DIZIN_IZNI, dosyalara SABLON_DOSYA_IZNI
+                    uygular. Önce değişecekleri gösterip onay ister.
   --rapor [DIZIN]   Riskli dosyaların raporunu üretir (dizin verilmezse
                     ayar dosyasındaki HEDEF_DIZIN taranır)
   --cron-ekle [ZAMAN] [DIZIN]
@@ -635,6 +691,25 @@ ana() {
     case "${1:-}" in
         --tara)
             tara_goster "${2:-}" "${3:-}" || return 1
+            ;;
+        --izin)
+            if [ $# -lt 3 ]; then
+                hata_ver "Kullanım: --izin IZIN DOSYA... (örnek: --izin 644 a.txt)"
+                return 1
+            fi
+            shift
+            izin_degistir "$@" || return 1
+            ;;
+        --sahip)
+            if [ $# -lt 3 ]; then
+                hata_ver "Kullanım: --sahip SAHIP[:GRUP] DOSYA... (örnek: --sahip ali:ogrenci a.txt)"
+                return 1
+            fi
+            shift
+            sahip_degistir "$@" || return 1
+            ;;
+        --sablon)
+            sablon_onayla_uygula "${2:-}" "${3:-}" || return 1
             ;;
         --rapor)
             rapor_uret "${2:-}" || return 1
