@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # izin-denetci.sh - Pardus için dosya izin denetçisi
-# Kullanım: ./izin-denetci.sh [--gui | --tui | --tara | --rapor | --yardim]
+# Kullanım: ./izin-denetci.sh [--gui | --tui | --rapor [DIZIN] | --yardim]
 #
 
 # Betiğin bulunduğu dizin (ayar dosyası da burada aranır)
@@ -443,7 +443,9 @@ yardim_goster() {
 Kullanım: $(basename "$0") [SEÇENEK]
 
 Seçenekler:
-  --yardim    Bu yardım metnini gösterir
+  --rapor [DIZIN]   Riskli dosyaların raporunu üretir (dizin verilmezse
+                    ayar dosyasındaki HEDEF_DIZIN taranır)
+  --yardim          Bu yardım metnini gösterir
 
 Ayar dosyası: $AYAR_DOSYASI
 YARDIM
@@ -457,6 +459,9 @@ ana() {
     ayarlari_yukle
 
     case "${1:-}" in
+        --rapor)
+            rapor_uret "${2:-}" || return 1
+            ;;
         ""|--yardim)
             yardim_goster
             ;;
