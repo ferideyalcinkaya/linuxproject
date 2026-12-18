@@ -25,8 +25,8 @@ tek bir betikte toplanır; üç farklı arayüz aynı fonksiyonları kullanır.
 - [x] Seçilen dosyaların izinlerini ve sahibini değiştirme (`chmod`, `chown`)
 - [x] Bir dizine izin şablonu uygulama (dizinler 755, dosyalar 644)
 - [x] Riskli dosyaların listesini içeren rapor üretme
-- [ ] Raporu cron ile otomatik zamanlama
-- [ ] Yapılan işlemlerin tarihli log kaydı
+- [x] Raporu cron ile otomatik zamanlama
+- [x] Yapılan işlemlerin tarihli log kaydı
 
 ## Çalışma Kipleri
 
@@ -40,6 +40,21 @@ tek bir betikte toplanır; üç farklı arayüz aynı fonksiyonları kullanır.
 
 🚧 Proje geliştirme aşamasındadır. Kurulum adımları, kullanım kılavuzu, ekran
 görüntüleri ve tanıtım videosu proje tamamlandığında bu sayfaya eklenecektir.
+
+## Komut Satırı (CLI) Kullanımı
+
+```bash
+./izin-denetci.sh --rapor                  # HEDEF_DIZIN için rapor üretir
+./izin-denetci.sh --rapor ~/Belgeler       # Belirtilen dizin için rapor
+./izin-denetci.sh --cron-ekle "30 2 * * *" # Her gece 02:30'da otomatik rapor
+./izin-denetci.sh --cron-durum             # Zamanlanmış görevi gösterir
+./izin-denetci.sh --cron-kaldir            # Zamanlanmış görevi kaldırır
+./izin-denetci.sh --yardim                 # Tüm seçenekler
+```
+
+Raporlar `~/.local/share/izin-denetci/raporlar/` dizinine tarihli adla kaydedilir.
+Yapılan işlemler ve hatalar `~/.local/share/izin-denetci/izin-denetci.log` dosyasına yazılır.
+Bu yollar ve varsayılan cron zamanı `ayarlar.conf` dosyasından değiştirilebilir.
 
 ## Dosya Yapısı
 
