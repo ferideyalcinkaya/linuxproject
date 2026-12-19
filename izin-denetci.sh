@@ -649,6 +649,233 @@ cron_durum() {
     fi
 }
 
+# ===============================================================
+# TUI (whiptail) arayüzü
+#   Ekranlar yalnızca yukarıdaki fonksiyonları çağırır; tarama,
+#   izin değiştirme, rapor gibi işler için yeniden kod yazılmaz.
+# ===============================================================
+
+TUI_BASLIK="İzin Denetçisi"
+
+# Mor tema: whiptail'in kullandığı newt kütüphanesinin renkleri
+# NEWT_COLORS ortam değişkeniyle ayarlanır (öğe=yazı,arkaplan)
+TUI_RENKLERI='
+root=white,magenta
+roottext=white,magenta
+helpline=white,magenta
+border=magenta,lightgray
+window=black,lightgray
+shadow=black,black
+title=magenta,lightgray
+button=white,magenta
+actbutton=magenta,white
+compactbutton=magenta,lightgray
+label=black,lightgray
+listbox=black,lightgray
+actlistbox=white,magenta
+sellistbox=magenta,lightgray
+actsellistbox=white,magenta
+checkbox=black,lightgray
+actcheckbox=white,magenta
+textbox=black,lightgray
+acttextbox=white,magenta
+entry=white,magenta
+disentry=gray,lightgray
+emptyscale=,lightgray
+fullscale=,magenta
+'
+
+# ---------------------------------------------------------------
+# tui_boyut
+#   Pencere boyutlarını terminalin o anki boyutuna göre ayarlar.
+# ---------------------------------------------------------------
+tui_boyut() {
+    local satir sutun
+    satir=$(tput lines 2>/dev/null || echo 24)
+    sutun=$(tput cols 2>/dev/null || echo 80)
+    TUI_Y=$(( satir - 4 ))
+    TUI_G=$(( sutun - 6 ))
+    [ "$TUI_G" -gt 100 ] && TUI_G=100
+    [ "$TUI_Y" -lt 15 ] && TUI_Y=15
+    [ "$TUI_G" -lt 60 ] && TUI_G=60
+    return 0
+}
+
+# ---------------------------------------------------------------
+# tui_hazirla
+#   whiptail kurulu mu ve gerçek bir terminalde miyiz diye bakar,
+#   mor temayı etkinleştirir.
+# ---------------------------------------------------------------
+tui_hazirla() {
+    if ! command -v whiptail > /dev/null 2>&1; then
+        hata_ver "whiptail bulunamadı. Kurmak için: sudo apt install whiptail"
+        return 1
+    elif [ ! -t 0 ] || [ ! -t 1 ]; then
+        hata_ver "TUI kipi bir terminal gerektirir (cron için --rapor kullanın)."
+        return 1
+    fi
+    export NEWT_COLORS="$TUI_RENKLERI"
+    tui_boyut
+}
+
+# ---------------------------------------------------------------
+# tui_kutu WHIPTAIL_PARAMETRELERİ...
+#   whiptail'i ortak üst başlıkla açar. whiptail seçimi stderr'e
+#   yazdığı için 3>&1 1>&2 2>&3 ile seçim stdout'a alınır.
+# ---------------------------------------------------------------
+tui_kutu() {
+    whiptail --backtitle "$TUI_BASLIK  |  Hedef dizin: $HEDEF_DIZIN" \
+        --ok-button "Tamam" --cancel-button "İptal" \
+        --yes-button "Evet" --no-button "Hayır" "$@" 3>&1 1>&2 2>&3
+}
+
+# tui_mesaj BASLIK METIN  -> tamam düğmeli bilgi kutusu
+tui_mesaj() {
+    tui_kutu --title "$1" --msgbox "$2" 10 "$TUI_G"
+}
+
+# tui_bekle METIN  -> uzun işlemler sürerken gösterilen kutu
+tui_bekle() {
+    tui_kutu --infobox "$1" 7 50
+}
+
+# ---------------------------------------------------------------
+# tui_dosya_goster BASLIK DOSYA
+#   Dosyayı pencerede gösterir. Kısa metinde Enter ile kapanır;
+#   uzun metin kaydırılabilir olur (o zaman Tab ile Tamam'a geçilir).
+# ---------------------------------------------------------------
+tui_dosya_goster() {
+    local baslik="$1" dosya="$2"
+    if [ "$(wc -l < "$dosya")" -le $(( TUI_Y - 7 )) ]; then
+        tui_kutu --title "$baslik" --textbox "$dosya" "$TUI_Y" "$TUI_G"
+    else
+        tui_kutu --title "$baslik  [Oklar: kaydır, Tab+Enter: kapat]" \
+            --scrolltext --textbox "$dosya" "$TUI_Y" "$TUI_G"
+    fi
+}
+
+# ---------------------------------------------------------------
+# tui_calistir BASLIK KOMUT [PARAMETRELER...]
+#   Komutu çalıştırır, tüm çıktısını (hatalar dahil) kaydırılabilir
+#   bir pencerede gösterir. Çıktıda "HATA:" varsa başlıkta belirtir.
+# ---------------------------------------------------------------
+tui_calistir() {
+    local baslik="$1" cikti kod=0
+    shift
+
+    if ! cikti="$(mktemp)"; then
+        tui_mesaj "Hata" "Geçici dosya oluşturulamadı."
+        return 1
+    fi
+    tui_bekle "İşlem sürüyor, lütfen bekleyin..."
+    "$@" > "$cikti" 2>&1 || kod=$?
+
+    [ -s "$cikti" ] || echo "(Çıktı yok)" > "$cikti"
+    grep -q '^HATA:' "$cikti" && baslik="HATA - $baslik"
+    tui_dosya_goster "$baslik" "$cikti"
+    rm -f "$cikti"
+    return "$kod"
+}
+
+# ---------------------------------------------------------------
+# tui_dizin_sor [VARSAYILAN]
+#   Kullanıcıdan dizin ister, başındaki ~ işaretini açar ve dizini
+#   denetler. Seçilen dizini stdout'a yazar; iptalde 1 döndürür.
+# ---------------------------------------------------------------
+tui_dizin_sor() {
+    local dizin
+    dizin="$(tui_kutu --title "Dizin seçimi" \
+        --inputbox "Dizin yolunu yazın:" 9 "$TUI_G" "${1-$HEDEF_DIZIN}")" || return 1
+    dizin="${dizin/#\~/$HOME}"
+
+    if ! dizin_kontrol "$dizin" 2>/dev/null; then
+        tui_mesaj "Hata" "Dizin bulunamadı veya okunamıyor:\n$dizin"
+        return 1
+    fi
+    printf '%s\n' "$dizin"
+}
+
+# ---------------------------------------------------------------
+# tui_tarama
+#   Tarama türünü ve dizini sorar, sonucu listeler.
+# ---------------------------------------------------------------
+tui_tarama() {
+    local tur dizin
+    tur="$(tui_kutu --title "Tarama" --menu "Hangi tarama yapılsın?" 14 "$TUI_G" 4 \
+        hepsi       "Üç taramanın hepsi" \
+        yazilabilir "Herkese yazılabilir dosyalar" \
+        sahipsiz    "Sahibi veya grubu olmayan dosyalar" \
+        betik       "Çalıştırma izni olan betikler")" || return 0
+    dizin="$(tui_dizin_sor)" || return 0
+    tui_calistir "Tarama sonucu: $dizin" tara_goster "$tur" "$dizin"
+}
+
+# ---------------------------------------------------------------
+# tui_rapor
+#   Rapor üretir ve oluşan rapor dosyasını ekranda açar.
+# ---------------------------------------------------------------
+tui_rapor() {
+    local dizin dosya hatalar
+    dizin="$(tui_dizin_sor)" || return 0
+    hatalar="$(mktemp)" || return 1
+
+    tui_bekle "Rapor hazırlanıyor, lütfen bekleyin..."
+    if dosya="$(rapor_uret "$dizin" 2> "$hatalar")"; then
+        tui_dosya_goster "Rapor: $dosya" "$dosya"
+    else
+        tui_dosya_goster "HATA - Rapor üretilemedi" "$hatalar"
+    fi
+    rm -f "$hatalar"
+}
+
+# ---------------------------------------------------------------
+# tui_log
+#   İşlem günlüğünün son 300 satırını gösterir.
+# ---------------------------------------------------------------
+tui_log() {
+    local gecici
+    if [ ! -s "$LOG_DOSYASI" ]; then
+        tui_mesaj "İşlem günlüğü" "Günlük dosyası henüz boş."
+        return 0
+    fi
+    gecici="$(mktemp)" || return 1
+    tail -n 300 "$LOG_DOSYASI" > "$gecici"
+    tui_dosya_goster "İşlem günlüğü (son 300 satır)" "$gecici"
+    rm -f "$gecici"
+}
+
+
+
+# ---------------------------------------------------------------
+# tui_ana_menu
+#   TUI kipinin ana döngüsü; seçilen ekranı açar.
+# ---------------------------------------------------------------
+tui_ana_menu() {
+    local secim
+    tui_hazirla || return 1
+    log_yaz "BILGI" "TUI kipi başlatıldı"
+
+    while true; do
+        tui_boyut       # pencere boyutu değiştiyse yeniden ölç
+        secim="$(tui_kutu --title "$TUI_BASLIK" --cancel-button "Çıkış" \
+            --menu "Yapmak istediğiniz işlemi seçin:" 18 "$TUI_G" 9 \
+            tara   "Riskli dosyaları tara" \
+            rapor  "Rapor üret ve görüntüle" \
+            log    "İşlem günlüğünü görüntüle" \
+            cikis  "Çıkış")" || break
+
+        case "$secim" in
+            tara)   tui_tarama ;;
+            rapor)  tui_rapor ;;
+            log)    tui_log ;;
+            cikis)  break ;;
+        esac
+    done
+
+    clear
+    log_yaz "BILGI" "TUI kipi kapatıldı"
+}
+
 # ---------------------------------------------------------------
 # yardim_goster
 #   Kullanılabilen komut satırı parametrelerini yazar.
@@ -658,6 +885,7 @@ yardim_goster() {
 Kullanım: $(basename "$0") [SEÇENEK]
 
 Seçenekler:
+  --tui             Terminal arayüzünü (whiptail) açar
   --tara [TUR] [DIZIN]
                     Riskli dosyaları ekrana listeler. TUR: yazilabilir,
                     sahipsiz, betik veya hepsi (varsayılan: hepsi)
@@ -689,6 +917,9 @@ ana() {
     ayarlari_yukle
 
     case "${1:-}" in
+        --tui)
+            tui_ana_menu || return 1
+            ;;
         --tara)
             tara_goster "${2:-}" "${3:-}" || return 1
             ;;
