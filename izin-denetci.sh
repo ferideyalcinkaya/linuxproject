@@ -1067,6 +1067,265 @@ tui_ana_menu() {
     log_yaz "BILGI" "TUI kipi kapatıldı"
 }
 
+# ===============================================================
+# GUI (YAD) arayüzü
+#   TUI gibi bu ekranlar da yalnızca yukarıdaki fonksiyonları
+#   çağırır; iş yapan kod tekrar yazılmaz.
+# ===============================================================
+
+GUI_BASLIK="İzin Denetçisi"
+GUI_MOR="#6a1b9a"           # başlıklarda kullanılan koyu mor
+
+# Mor tema (GTK3 CSS). Sistem temasını ezebilmesi için kullanıcı
+# CSS'i olarak, yalnızca bu aracın pencerelerine verilir.
+GUI_CSS='
+window, dialog { background-color: #f6eefb; }
+button, button.text-button, .dialog-action-area button, buttonbox button {
+    background: #7b1fa2; color: #ffffff; border: 1px solid #5e1580;
+    border-radius: 4px; box-shadow: none; text-shadow: none;
+}
+button:hover { background: #9c27b0; }
+button:disabled { background: #ce93d8; }
+button label { color: #ffffff; }
+combobox button, combobox button:hover, filechooserbutton button {
+    background: #ffffff; color: #4a148c; border-color: #ce93d8;
+}
+combobox button label, filechooserbutton button label { color: #4a148c; }
+.view:selected, .view:selected:focus, treeview:selected, entry selection {
+    background: #8e24aa; color: #ffffff;
+}
+treeview header button { background: #e1bee7; color: #4a148c; border-color: #ce93d8; }
+treeview header button label { color: #4a148c; }
+progressbar progress { background: #8e24aa; border-color: #6a1b9a; }
+entry:focus, textview:focus { border-color: #8e24aa; }
+check:checked, radio:checked { background: #8e24aa; color: #ffffff; border-color: #6a1b9a; }
+'
+
+# ---------------------------------------------------------------
+# gui_hazirla
+#   Grafik oturum ve YAD var mı denetler, temayı hazırlar.
+# ---------------------------------------------------------------
+gui_hazirla() {
+    if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        hata_ver "Grafik oturum bulunamadı. Terminalde --tui, cron için --rapor kullanın."
+        return 1
+    elif ! command -v yad > /dev/null 2>&1; then
+        hata_ver "yad bulunamadı. Kurmak için: sudo apt install yad"
+        return 1
+    fi
+
+    # Tema için geçici bir ayar dizini: GTK, XDG_CONFIG_HOME altındaki
+    # gtk-3.0/gtk.css dosyasını kullanıcı CSS'i olarak yükler
+    if ! GUI_TEMA_DIZINI="$(mktemp -d)" || ! mkdir -p "$GUI_TEMA_DIZINI/gtk-3.0"; then
+        hata_ver "Geçici dizin oluşturulamadı."
+        return 1
+    fi
+    printf '%s\n' "$GUI_CSS" > "$GUI_TEMA_DIZINI/gtk-3.0/gtk.css"
+    # Kullanıcının yazı tipi ayarları ve dosya seçicideki yer imleri korunsun
+    local dosya
+    for dosya in settings.ini bookmarks; do
+        if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/$dosya" ]; then
+            cp "${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/$dosya" "$GUI_TEMA_DIZINI/gtk-3.0/"
+        fi
+    done
+    # Araç kapanınca (hata ile bile) geçici tema dizini silinsin
+    trap 'rm -rf "$GUI_TEMA_DIZINI"' EXIT
+
+    # Her pencerede kullanılan ortak seçenekler (Bash dizisi)
+    GUI_ORTAK=(--title="$GUI_BASLIK" --window-icon=security-high
+               --center)
+}
+
+# gui_kutu YAD_PARAMETRELERİ...  -> ortak seçeneklerle YAD açar
+gui_kutu() {
+    XDG_CONFIG_HOME="$GUI_TEMA_DIZINI" yad "${GUI_ORTAK[@]}" "$@" 2>/dev/null
+}
+
+# gui_kacis METIN -> & < > karakterlerini Pango biçimine uygun yazar
+gui_kacis() {
+    sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<< "$1"
+}
+
+# gui_baslik METIN -> pencerelerin üstündeki mor, kalın başlık
+gui_baslik() {
+    printf '<span foreground="%s" size="large"><b>%s</b></span>' "$GUI_MOR" "$(gui_kacis "$1")"
+}
+
+# gui_mesaj BASLIK METIN [SIMGE] -> tamam düğmeli bilgi penceresi
+gui_mesaj() {
+    gui_kutu --image="${3:-dialog-information}" --width=420 \
+        --text="$(gui_baslik "$1")\n\n$(gui_kacis "$2")" --button="Tamam:0"
+}
+
+# gui_hata METIN -> kırmızı simgeli hata penceresi
+gui_hata() {
+    gui_mesaj "Hata" "$1" dialog-error
+}
+
+# ---------------------------------------------------------------
+# gui_dosya_goster BASLIK DOSYA [EK DÜĞMELER...]
+#   Dosyayı eş aralıklı yazıyla, kaydırılabilir pencerede gösterir.
+#   Basılan düğmenin kodunu döndürür.
+# ---------------------------------------------------------------
+gui_dosya_goster() {
+    local baslik="$1" dosya="$2"
+    shift 2
+    gui_kutu --text-info --filename="$dosya" --fontname="Monospace 10" \
+        --width=900 --height=560 --text="$(gui_baslik "$baslik")" \
+        "$@" --button="Kapat:0"
+}
+
+# ---------------------------------------------------------------
+# gui_calistir BASLIK KOMUT [PARAMETRELER...]
+#   Komut çalışırken hareketli bir ilerleme çubuğu gösterir, sonra
+#   çıktıyı (hatalar dahil) pencerede açar.
+# ---------------------------------------------------------------
+gui_calistir() {
+    local baslik="$1" cikti pid kod=0
+    shift
+
+    if ! cikti="$(mktemp)"; then
+        gui_hata "Geçici dosya oluşturulamadı."
+        return 1
+    fi
+
+    "$@" > "$cikti" 2>&1 &
+    pid=$!
+    # Komut bitene kadar ilerleme penceresine "hâlâ çalışıyor" bilgisi gönder
+    while kill -0 "$pid" 2>/dev/null; do
+        echo "# İşlem sürüyor, lütfen bekleyin..."
+        sleep 0.3
+    done | gui_kutu --progress --pulsate --auto-close --no-buttons \
+        --width=380 --text="$(gui_baslik "$baslik")"
+    wait "$pid" || kod=$?
+
+    [ -s "$cikti" ] || echo "(Çıktı yok)" > "$cikti"
+    grep -q '^HATA:' "$cikti" && baslik="HATA - $baslik"
+    gui_dosya_goster "$baslik" "$cikti"
+    rm -f "$cikti"
+    return "$kod"
+}
+
+# ---------------------------------------------------------------
+# gui_dizin_sor [VARSAYILAN]
+#   Klasör seçme penceresi açar; seçilen dizini yazar.
+# ---------------------------------------------------------------
+gui_dizin_sor() {
+    local dizin
+    dizin="$(gui_kutu --file --directory --width=800 --height=500 \
+        --filename="${1:-$HEDEF_DIZIN}/" \
+        --text="$(gui_baslik "Taranacak dizini seçin")")" || return 1
+    if ! dizin_kontrol "$dizin" 2>/dev/null; then
+        gui_hata "Dizin bulunamadı veya okunamıyor: $dizin"
+        return 1
+    fi
+    printf '%s\n' "$dizin"
+}
+
+# ---------------------------------------------------------------
+# gui_tarama
+#   Tarama türü ve dizin tek formda seçilir, sonuç listelenir.
+# ---------------------------------------------------------------
+gui_tarama() {
+    local cevap secim dizin tur
+    cevap="$(gui_kutu --form --width=520 --separator=$'\t' \
+        --text="$(gui_baslik "Riskli dosyaları tara")" \
+        --field="Tarama türü:CB" "Hepsi!Herkese yazılabilir!Sahipsiz!Betik" \
+        --field="Dizin:DIR" "$HEDEF_DIZIN" \
+        --button="Tara:0" --button="Vazgeç:1")" || return 0
+    IFS=$'\t' read -r secim dizin <<< "$cevap"
+
+    case "$secim" in
+        "Herkese yazılabilir") tur=yazilabilir ;;
+        Sahipsiz)              tur=sahipsiz ;;
+        Betik)                 tur=betik ;;
+        *)                     tur=hepsi ;;
+    esac
+    gui_calistir "Tarama sonucu: $dizin" tara_goster "$tur" "$dizin"
+}
+
+# ---------------------------------------------------------------
+# gui_rapor
+#   Rapor üretir, açar; istenirse rapor klasörünü dosya
+#   yöneticisinde gösterir.
+# ---------------------------------------------------------------
+gui_rapor() {
+    local dizin cikti dosya kod=0
+    dizin="$(gui_dizin_sor)" || return 0
+    cikti="$(mktemp)" || return 1
+
+    rapor_uret "$dizin" > "$cikti" 2>&1 &
+    local pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        echo "# Üç tarama yapılıyor..."
+        sleep 0.3
+    done | gui_kutu --progress --pulsate --auto-close --no-buttons \
+        --width=380 --text="$(gui_baslik "Rapor hazırlanıyor")"
+    wait "$pid" || kod=$?
+
+    # rapor_uret başarıda son satıra rapor dosyasının yolunu yazar
+    dosya="$(tail -n 1 "$cikti")"
+    if [ "$kod" -eq 0 ] && [ -f "$dosya" ]; then
+        gui_dosya_goster "Rapor: $(basename "$dosya")" "$dosya" \
+            --button="Rapor klasörünü aç:2"
+        if [ $? -eq 2 ]; then
+            xdg-open "$RAPOR_DIZINI" > /dev/null 2>&1 &
+        fi
+    else
+        gui_dosya_goster "HATA - Rapor üretilemedi" "$cikti"
+    fi
+    rm -f "$cikti"
+}
+
+# ---------------------------------------------------------------
+# gui_log
+#   İşlem günlüğünün son 300 satırını gösterir.
+# ---------------------------------------------------------------
+gui_log() {
+    local gecici
+    if [ ! -s "$LOG_DOSYASI" ]; then
+        gui_mesaj "İşlem günlüğü" "Günlük dosyası henüz boş."
+        return 0
+    fi
+    gecici="$(mktemp)" || return 1
+    tail -n 300 "$LOG_DOSYASI" > "$gecici"
+    gui_kutu --text-info --filename="$gecici" --fontname="Monospace 10" --tail \
+        --width=900 --height=560 --button="Kapat:0" \
+        --text="$(gui_baslik "İşlem günlüğü (son 300 satır)")"
+    rm -f "$gecici"
+}
+
+
+
+# ---------------------------------------------------------------
+# gui_ana_menu
+#   GUI kipinin ana penceresi; seçilen işlemin ekranını açar.
+# ---------------------------------------------------------------
+gui_ana_menu() {
+    local secim
+    gui_hazirla || return 1
+    log_yaz "BILGI" "GUI kipi başlatıldı"
+
+    while true; do
+        secim="$(gui_kutu --list --width=620 --height=400 \
+            --text="$(gui_baslik "$GUI_BASLIK")\nHedef dizin: $(gui_kacis "$HEDEF_DIZIN")\nBir işlem seçip çift tıklayın veya Aç düğmesine basın." \
+            --column="kod" --column="Simge:IMG" --column="İşlem" --column="Açıklama" \
+            --hide-column=1 --print-column=1 --separator="" --no-headers \
+            tara   system-search        "Riskli dosyaları tara"  "Yazılabilir, sahipsiz, betik" \
+            rapor  x-office-document    "Rapor üret"             "Riskli dosya raporu" \
+            log    text-x-generic       "İşlem günlüğü"          "Log dosyasını görüntüle" \
+            --button="Aç:0" --button="Çıkış:1")" || break
+
+        case "$secim" in
+            tara)   gui_tarama ;;
+            rapor)  gui_rapor ;;
+            log)    gui_log ;;
+        esac
+    done
+
+    log_yaz "BILGI" "GUI kipi kapatıldı"
+}
+
 # ---------------------------------------------------------------
 # yardim_goster
 #   Kullanılabilen komut satırı parametrelerini yazar.
@@ -1076,6 +1335,7 @@ yardim_goster() {
 Kullanım: $(basename "$0") [SEÇENEK]
 
 Seçenekler:
+  --gui             Grafik arayüzü (YAD) açar
   --tui             Terminal arayüzünü (whiptail) açar
   --tara [TUR] [DIZIN]
                     Riskli dosyaları ekrana listeler. TUR: yazilabilir,
@@ -1108,6 +1368,9 @@ ana() {
     ayarlari_yukle
 
     case "${1:-}" in
+        --gui)
+            gui_ana_menu || return 1
+            ;;
         --tui)
             tui_ana_menu || return 1
             ;;
