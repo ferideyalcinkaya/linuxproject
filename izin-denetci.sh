@@ -1295,6 +1295,134 @@ gui_log() {
     rm -f "$gecici"
 }
 
+# ---------------------------------------------------------------
+# gui_riskli_duzelt
+#   Herkese yazılabilir dosyaları onay kutulu tabloda gösterir,
+#   seçilenlerin iznini önerilen veya elle yazılan izinle düzeltir.
+# ---------------------------------------------------------------
+gui_riskli_duzelt() {
+    local dizin satir izin sahip geri yol tur dugme yeni_izin
+    local satirlar=() secilenler=() i
+
+    dizin="$(gui_dizin_sor)" || return 0
+
+    # Tablo satırı: SEÇ İZİN SAHİP TÜR YOL
+    while IFS= read -r satir; do
+        izin="${satir%% *}"
+        geri="${satir#* }"
+        sahip="${geri%% *}"
+        yol="${geri#* }"
+        tur="dosya"
+        [ -d "$yol" ] && tur="dizin"
+        satirlar+=(FALSE "$izin" "$sahip" "$tur" "$yol")
+    done < <(tara_herkese_yazilabilir "$dizin" 2>/dev/null)
+
+    if [ ${#satirlar[@]} -eq 0 ]; then
+        gui_mesaj "Sonuç" "Bu dizinde herkese yazılabilir dosya bulunamadı." emblem-default
+        return 0
+    fi
+
+    mapfile -t secilenler < <(gui_kutu --list --checklist --width=900 --height=500 \
+        --text="$(gui_baslik "Herkese yazılabilir dosyalar")\n$(( ${#satirlar[@]} / 5 )) öğe bulundu. Düzeltilecekleri işaretleyin." \
+        --column="Seç:CHK" --column="İzin" --column="Sahip" --column="Tür" --column="Yol" \
+        --print-column=5 --separator="" \
+        --button="Hepsini seç!edit-select-all:2" --button="Devam:0" --button="Vazgeç:1" \
+        "${satirlar[@]}"
+        echo "KOD:$?")
+
+    # Son satır YAD'ın çıkış kodu; "Hepsini seç" seçilenlere bakmadan tümünü alır
+    dugme="${secilenler[-1]#KOD:}"
+    unset 'secilenler[-1]'
+    case "$dugme" in
+        0) ;;
+        2) secilenler=()
+           for (( i = 4; i < ${#satirlar[@]}; i += 5 )); do
+               secilenler+=("${satirlar[$i]}")
+           done ;;
+        *) return 0 ;;
+    esac
+    if [ ${#secilenler[@]} -eq 0 ]; then
+        gui_mesaj "Seçim yok" "Hiçbir dosya işaretlenmedi."
+        return 0
+    fi
+
+    gui_kutu --image=dialog-question --width=460 \
+        --text="$(gui_baslik "Yeni izin")\n\n${#secilenler[@]} öğe seçildi. İzin nasıl belirlensin?" \
+        --button="Önerilen (dosya $SABLON_DOSYA_IZNI, dizin $SABLON_DIZIN_IZNI):2" \
+        --button="Kendim yazacağım:3" --button="Vazgeç:1"
+    case $? in
+        2) gui_calistir "İzin düzeltme sonucu" onerilen_izinleri_uygula "${secilenler[@]}" ;;
+        3) yeni_izin="$(gui_kutu --entry --width=360 --entry-text="$SABLON_DOSYA_IZNI" \
+               --text="$(gui_baslik "Yeni izin")\n\nSekizlik izin yazın (örnek: 644, 755):")" || return 0
+           gui_calistir "İzin düzeltme sonucu" izin_degistir "$yeni_izin" "${secilenler[@]}" ;;
+    esac
+}
+
+# ---------------------------------------------------------------
+# gui_izin_degistir
+#   Dosya seçtirir; izni okuma/yazma/çalıştırma onay kutularıyla
+#   değiştirir (sekizlik sayıyı araç kendisi hesaplar).
+# ---------------------------------------------------------------
+gui_izin_degistir() {
+    local yol eski cevap izin=0 i deger
+    local kutular=() secim=()
+    # Her kutunun sekizlik izindeki değeri: sahip r w x, grup r w x, diğer r w x
+    local degerler=(400 200 100 40 20 10 4 2 1)
+
+    yol="$(gui_kutu --file --width=800 --height=500 --filename="$HEDEF_DIZIN/" \
+        --text="$(gui_baslik "İzni değiştirilecek dosyayı seçin")")" || return 0
+    eski="$(stat -c '%a' -- "$yol")" || { gui_hata "Dosya okunamadı: $yol"; return 1; }
+
+    # Şu anki izne göre kutuları işaretli/boş başlat
+    for i in "${!degerler[@]}"; do
+        if (( 8#$eski & 8#${degerler[$i]} )); then kutular+=(TRUE); else kutular+=(FALSE); fi
+    done
+
+    cevap="$(gui_kutu --form --width=480 --columns=3 --separator=$'\t' \
+        --text="$(gui_baslik "İzin değiştir (chmod)")\n$(gui_kacis "$yol")\nŞu anki izin: $eski ($(stat -c '%A' -- "$yol"))" \
+        --field="Sahip okuma:CHK" "${kutular[0]}" --field="Sahip yazma:CHK" "${kutular[1]}" \
+        --field="Sahip çalıştırma:CHK" "${kutular[2]}" \
+        --field="Grup okuma:CHK" "${kutular[3]}" --field="Grup yazma:CHK" "${kutular[4]}" \
+        --field="Grup çalıştırma:CHK" "${kutular[5]}" \
+        --field="Diğer okuma:CHK" "${kutular[6]}" --field="Diğer yazma:CHK" "${kutular[7]}" \
+        --field="Diğer çalıştırma:CHK" "${kutular[8]}" \
+        --button="Uygula:0" --button="Vazgeç:1")" || return 0
+
+    # İşaretli kutuların değerlerini topla -> sekizlik izin
+    IFS=$'\t' read -r -a secim <<< "$cevap"
+    for i in "${!degerler[@]}"; do
+        [ "${secim[$i]}" = "TRUE" ] && izin=$(( izin + 8#${degerler[$i]} ))
+    done
+    deger="$(printf '%03o' "$izin")"
+    gui_calistir "İzin değiştirme sonucu" izin_degistir "$deger" "$yol"
+}
+
+# ---------------------------------------------------------------
+# gui_sahip_degistir
+#   Dosya seçtirir; sahip ve grubu sistemdeki listeden seçtirir.
+# ---------------------------------------------------------------
+gui_sahip_degistir() {
+    local yol kullanicilar gruplar cevap sahip grup
+    if [ "$EUID" -ne 0 ]; then
+        gui_mesaj "Yetki gerekli" "Sahip değiştirmek için aracı yönetici olarak açın:  sudo -E $0 --gui" dialog-password
+        return 0
+    fi
+    yol="$(gui_kutu --file --width=800 --height=500 --filename="$HEDEF_DIZIN/" \
+        --text="$(gui_baslik "Sahibi değiştirilecek dosyayı seçin")")" || return 0
+
+    # Gerçek kullanıcılar (UID >= 1000) ve root; YAD listesi ! ile ayrılır
+    kullanicilar="$(getent passwd | awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 65534) { print $1 }' | paste -sd '!')"
+    gruplar="$(getent group | awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 65534) { print $1 }' | paste -sd '!')"
+
+    cevap="$(gui_kutu --form --width=460 --separator=$'\t' \
+        --text="$(gui_baslik "Sahip değiştir (chown)")\n$(gui_kacis "$yol")\nŞu anki sahip: $(stat -c '%U:%G' -- "$yol")" \
+        --field="Yeni sahip:CBE" "$(stat -c '%U' -- "$yol")!$kullanicilar" \
+        --field="Yeni grup:CBE" "$(stat -c '%G' -- "$yol")!$gruplar" \
+        --button="Uygula:0" --button="Vazgeç:1")" || return 0
+    IFS=$'\t' read -r sahip grup <<< "$cevap"
+
+    gui_calistir "Sahip değiştirme sonucu" sahip_degistir "$sahip${grup:+:$grup}" "$yol"
+}
 
 
 # ---------------------------------------------------------------
@@ -1312,12 +1440,18 @@ gui_ana_menu() {
             --column="kod" --column="Simge:IMG" --column="İşlem" --column="Açıklama" \
             --hide-column=1 --print-column=1 --separator="" --no-headers \
             tara   system-search        "Riskli dosyaları tara"  "Yazılabilir, sahipsiz, betik" \
+            duzelt edit-clear           "Riskli dosyaları düzelt" "Herkese yazılabilirleri seçip düzelt" \
+            izin   document-properties  "İzin değiştir"          "chmod, onay kutularıyla" \
+            sahip  system-users         "Sahip değiştir"         "chown (yönetici yetkisi gerekir)" \
             rapor  x-office-document    "Rapor üret"             "Riskli dosya raporu" \
             log    text-x-generic       "İşlem günlüğü"          "Log dosyasını görüntüle" \
             --button="Aç:0" --button="Çıkış:1")" || break
 
         case "$secim" in
             tara)   gui_tarama ;;
+            duzelt) gui_riskli_duzelt ;;
+            izin)   gui_izin_degistir ;;
+            sahip)  gui_sahip_degistir ;;
             rapor)  gui_rapor ;;
             log)    gui_log ;;
         esac
