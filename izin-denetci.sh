@@ -1424,6 +1424,65 @@ gui_sahip_degistir() {
     gui_calistir "Sahip değiştirme sonucu" sahip_degistir "$sahip${grup:+:$grup}" "$yol"
 }
 
+# ---------------------------------------------------------------
+# gui_sablon
+#   Değişecekleri önizler; "Uygula" denirse şablonu uygular.
+# ---------------------------------------------------------------
+gui_sablon() {
+    local dizin onizleme
+    dizin="$(gui_kutu --file --directory --width=800 --height=500 \
+        --text="$(gui_baslik "İzin şablonu")\nSeçilen dizindeki dizinlere $SABLON_DIZIN_IZNI, dosyalara $SABLON_DOSYA_IZNI verilecek. Önce önizleme gösterilir.")" || return 0
+    onizleme="$(mktemp)" || return 1
+
+    if ! sablon_uygula "$dizin" onizle > "$onizleme" 2>&1; then
+        gui_dosya_goster "HATA - İzin şablonu" "$onizleme"
+    elif grep -q 'öğe sayısı: 0$' "$onizleme"; then
+        gui_mesaj "İzin şablonu" "Bu dizin zaten şablona uygun, değişecek bir şey yok." emblem-default
+    else
+        gui_kutu --text-info --filename="$onizleme" --fontname="Monospace 10" \
+            --width=900 --height=560 \
+            --text="$(gui_baslik "Önizleme: değişecek izinler")\n$(gui_kacis "$dizin")" \
+            --button="Uygula:0" --button="Vazgeç:1"
+        if [ $? -eq 0 ]; then
+            gui_calistir "Şablon sonucu" sablon_uygula "$dizin"
+        else
+            log_yaz "BILGI" "İzin şablonu kullanıcı tarafından iptal edildi: $dizin"
+        fi
+    fi
+    rm -f "$onizleme"
+}
+
+# ---------------------------------------------------------------
+# gui_cron
+#   Otomatik rapor görevinin durumunu gösterir; ekler veya kaldırır.
+# ---------------------------------------------------------------
+gui_cron() {
+    local durum cevap zaman dizin kod
+    while true; do
+        if cron_mevcut_satir > /dev/null 2>&1; then
+            durum="<span foreground='#2e7d32'><b>AÇIK</b></span>  ($(gui_kacis "$(cron_durum | sed -n 's/^Zaman: //p')"))"
+        else
+            durum="<span foreground='#c62828'><b>KAPALI</b></span>"
+        fi
+
+        cevap="$(gui_kutu --form --width=520 --separator=$'\t' \
+            --text="$(gui_baslik "Otomatik rapor (cron)")\n\nŞu anki durum: $durum\n\nZaman biçimi: dakika saat gün ay haftagünü" \
+            --field="Zaman:CBE" "$CRON_ZAMANI!@daily!@weekly!0 * * * *!0 9 * * 1-5" \
+            --field="Taranacak dizin:DIR" "$HEDEF_DIZIN" \
+            --button="Ekle / Güncelle:2" --button="Kaldır:3" --button="Kapat:1")"
+        kod=$?
+        IFS=$'\t' read -r zaman dizin <<< "$cevap"
+
+        case "$kod" in
+            2) gui_calistir "Cron görevi" cron_ekle "$zaman" "$dizin" ;;
+            3) gui_kutu --image=dialog-question --width=380 \
+                   --text="$(gui_baslik "Onay")\n\nOtomatik rapor görevi kaldırılsın mı?" \
+                   --button="Kaldır:0" --button="Vazgeç:1" &&
+                   gui_calistir "Cron görevi" cron_kaldir ;;
+            *) return 0 ;;
+        esac
+    done
+}
 
 # ---------------------------------------------------------------
 # gui_ana_menu
@@ -1443,7 +1502,9 @@ gui_ana_menu() {
             duzelt edit-clear           "Riskli dosyaları düzelt" "Herkese yazılabilirleri seçip düzelt" \
             izin   document-properties  "İzin değiştir"          "chmod, onay kutularıyla" \
             sahip  system-users         "Sahip değiştir"         "chown (yönetici yetkisi gerekir)" \
+            sablon view-grid            "İzin şablonu uygula"    "Dizin $SABLON_DIZIN_IZNI, dosya $SABLON_DOSYA_IZNI" \
             rapor  x-office-document    "Rapor üret"             "Riskli dosya raporu" \
+            cron   alarm                "Otomatik rapor"         "Cron ile zamanla" \
             log    text-x-generic       "İşlem günlüğü"          "Log dosyasını görüntüle" \
             --button="Aç:0" --button="Çıkış:1")" || break
 
@@ -1452,6 +1513,8 @@ gui_ana_menu() {
             duzelt) gui_riskli_duzelt ;;
             izin)   gui_izin_degistir ;;
             sahip)  gui_sahip_degistir ;;
+            sablon) gui_sablon ;;
+            cron)   gui_cron ;;
             rapor)  gui_rapor ;;
             log)    gui_log ;;
         esac
