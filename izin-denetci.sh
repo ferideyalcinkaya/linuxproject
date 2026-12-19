@@ -844,6 +844,120 @@ tui_log() {
     rm -f "$gecici"
 }
 
+# ---------------------------------------------------------------
+# onerilen_izinleri_uygula YOL...
+#   Dosyalara SABLON_DOSYA_IZNI, dizinlere SABLON_DIZIN_IZNI verir.
+#   (Herkese yazılabilir bir dizine 644 vermek onu açılmaz yapar.)
+# ---------------------------------------------------------------
+onerilen_izinleri_uygula() {
+    local yol sonuc=0
+    local dosyalar=() dizinler=()
+
+    for yol in "$@"; do
+        if [ -d "$yol" ] && [ ! -L "$yol" ]; then
+            dizinler+=("$yol")
+        else
+            dosyalar+=("$yol")
+        fi
+    done
+
+    if [ ${#dosyalar[@]} -gt 0 ]; then
+        izin_degistir "$SABLON_DOSYA_IZNI" "${dosyalar[@]}" || sonuc=1
+    fi
+    if [ ${#dizinler[@]} -gt 0 ]; then
+        izin_degistir "$SABLON_DIZIN_IZNI" "${dizinler[@]}" || sonuc=1
+    fi
+    return "$sonuc"
+}
+
+# ---------------------------------------------------------------
+# tui_riskli_duzelt
+#   Herkese yazılabilir dosyaları bulur, onay kutularıyla seçtirir
+#   ve seçilenlerin iznini düzeltir.
+# ---------------------------------------------------------------
+tui_riskli_duzelt() {
+    local dizin satir izin sahip geri yol tur yontem yeni_izin
+    local secenekler=() secilenler=()
+    local sinir=200      # whiptail listesi çok uzarsa yavaşlar
+
+    dizin="$(tui_dizin_sor)" || return 0
+    tui_bekle "Herkese yazılabilir dosyalar aranıyor..."
+
+    # Tarama satırı: IZIN SAHIP YOL -> onay kutusu: YOL "IZIN SAHIP" OFF
+    while IFS= read -r satir; do
+        izin="${satir%% *}"
+        geri="${satir#* }"
+        sahip="${geri%% *}"
+        yol="${geri#* }"
+        tur="dosya"
+        [ -d "$yol" ] && tur="dizin"
+        secenekler+=("$yol" "$izin $sahip ($tur)" OFF)
+        [ $(( ${#secenekler[@]} / 3 )) -ge "$sinir" ] && break
+    done < <(tara_herkese_yazilabilir "$dizin" 2>/dev/null)
+
+    if [ ${#secenekler[@]} -eq 0 ]; then
+        tui_mesaj "Sonuç" "Bu dizinde herkese yazılabilir dosya bulunamadı."
+        return 0
+    fi
+
+    mapfile -t secilenler < <(tui_kutu --title "Herkese yazılabilir dosyalar" \
+        --separate-output --checklist \
+        "$(( ${#secenekler[@]} / 3 )) öğe bulundu. Boşluk ile seçin, Enter ile onaylayın:" \
+        "$TUI_Y" "$TUI_G" $(( TUI_Y - 8 )) "${secenekler[@]}")
+    [ ${#secilenler[@]} -eq 0 ] && return 0
+
+    yontem="$(tui_kutu --title "Yeni izin" --menu \
+        "${#secilenler[@]} öğe seçildi. İzin nasıl belirlensin?" 12 "$TUI_G" 2 \
+        oneri "Dosyalara $SABLON_DOSYA_IZNI, dizinlere $SABLON_DIZIN_IZNI ver (önerilen)" \
+        elle  "İzni kendim yazacağım")" || return 0
+
+    if [ "$yontem" = "oneri" ]; then
+        tui_calistir "İzin düzeltme sonucu" onerilen_izinleri_uygula "${secilenler[@]}"
+    else
+        yeni_izin="$(tui_kutu --title "Yeni izin" \
+            --inputbox "Sekizlik izin yazın (örnek: 644, 755):" 9 50 "$SABLON_DOSYA_IZNI")" || return 0
+        tui_calistir "İzin düzeltme sonucu" izin_degistir "$yeni_izin" "${secilenler[@]}"
+    fi
+}
+
+# ---------------------------------------------------------------
+# tui_dosya_sor BASLIK
+#   Tek bir dosya yolu ister; dosya yoksa uyarır.
+# ---------------------------------------------------------------
+tui_dosya_sor() {
+    local yol
+    yol="$(tui_kutu --title "$1" --inputbox "Dosya veya dizin yolu:" 9 "$TUI_G" "$HEDEF_DIZIN/")" || return 1
+    yol="${yol/#\~/$HOME}"
+    if [ ! -e "$yol" ] && [ ! -L "$yol" ]; then
+        tui_mesaj "Hata" "Böyle bir dosya yok:\n$yol"
+        return 1
+    fi
+    printf '%s\n' "$yol"
+}
+
+# tui_izin_degistir -> seçilen dosyanın iznini chmod ile değiştirir
+tui_izin_degistir() {
+    local yol izin
+    yol="$(tui_dosya_sor "İzin değiştir (chmod)")" || return 0
+    izin="$(tui_kutu --title "İzin değiştir (chmod)" --inputbox \
+        "Şu anki izin: $(stat -c '%a (%A)' -- "$yol")\n\nYeni izin (örnek: 644):" \
+        11 "$TUI_G" "$(stat -c '%a' -- "$yol")")" || return 0
+    tui_calistir "İzin değiştirme sonucu" izin_degistir "$izin" "$yol"
+}
+
+# tui_sahip_degistir -> seçilen dosyanın sahibini chown ile değiştirir
+tui_sahip_degistir() {
+    local yol sahip
+    if [ "$EUID" -ne 0 ]; then
+        tui_mesaj "Yetki gerekli" "Sahip değiştirmek için aracı sudo ile açın:\n\nsudo $0 --tui"
+        return 0
+    fi
+    yol="$(tui_dosya_sor "Sahip değiştir (chown)")" || return 0
+    sahip="$(tui_kutu --title "Sahip değiştir (chown)" --inputbox \
+        "Şu anki sahip: $(stat -c '%U:%G' -- "$yol")\n\nYeni sahip (kullanici veya kullanici:grup):" \
+        11 "$TUI_G" "$(stat -c '%U:%G' -- "$yol")")" || return 0
+    tui_calistir "Sahip değiştirme sonucu" sahip_degistir "$sahip" "$yol"
+}
 
 
 # ---------------------------------------------------------------
@@ -860,12 +974,18 @@ tui_ana_menu() {
         secim="$(tui_kutu --title "$TUI_BASLIK" --cancel-button "Çıkış" \
             --menu "Yapmak istediğiniz işlemi seçin:" 18 "$TUI_G" 9 \
             tara   "Riskli dosyaları tara" \
+            duzelt "Herkese yazılabilir dosyaları düzelt" \
+            izin   "Dosya iznini değiştir (chmod)" \
+            sahip  "Dosya sahibini değiştir (chown)" \
             rapor  "Rapor üret ve görüntüle" \
             log    "İşlem günlüğünü görüntüle" \
             cikis  "Çıkış")" || break
 
         case "$secim" in
             tara)   tui_tarama ;;
+            duzelt) tui_riskli_duzelt ;;
+            izin)   tui_izin_degistir ;;
+            sahip)  tui_sahip_degistir ;;
             rapor)  tui_rapor ;;
             log)    tui_log ;;
             cikis)  break ;;
