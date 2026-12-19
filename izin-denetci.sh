@@ -959,6 +959,73 @@ tui_sahip_degistir() {
     tui_calistir "Sahip değiştirme sonucu" sahip_degistir "$sahip" "$yol"
 }
 
+# ---------------------------------------------------------------
+# tui_sablon
+#   Önce değişecek öğeleri gösterir, onay alırsa şablonu uygular.
+# ---------------------------------------------------------------
+tui_sablon() {
+    local dizin onizleme
+    tui_mesaj "İzin şablonu" "Seçeceğiniz dizindeki tüm dizinlere $SABLON_DIZIN_IZNI,\ntüm dosyalara $SABLON_DOSYA_IZNI izni verilecek.\n\nÖnce değişecekler listelenecek, onayınız alınacak."
+    dizin="$(tui_dizin_sor "")" || return 0
+    onizleme="$(mktemp)" || return 1
+
+    tui_bekle "Şablona uymayan öğeler aranıyor..."
+    if ! sablon_uygula "$dizin" onizle > "$onizleme" 2>&1; then
+        tui_dosya_goster "HATA - Şablon" "$onizleme"
+        rm -f "$onizleme"
+        return 0
+    fi
+
+    if grep -q 'öğe sayısı: 0$' "$onizleme"; then
+        tui_mesaj "İzin şablonu" "Bu dizin zaten şablona uygun, değişecek bir şey yok."
+    else
+        tui_dosya_goster "Önizleme: değişecek izinler" "$onizleme"
+        if tui_kutu --title "Onay" --defaultno \
+            --yesno "Bu değişiklikler uygulansın mı?\n\n$dizin" 10 "$TUI_G"; then
+            tui_calistir "Şablon sonucu" sablon_uygula "$dizin"
+        else
+            log_yaz "BILGI" "İzin şablonu kullanıcı tarafından iptal edildi: $dizin"
+            tui_mesaj "İptal" "Hiçbir izin değiştirilmedi."
+        fi
+    fi
+    rm -f "$onizleme"
+}
+
+# ---------------------------------------------------------------
+# tui_cron
+#   Otomatik rapor görevini gösterir, ekler veya kaldırır.
+# ---------------------------------------------------------------
+tui_cron() {
+    local secim durum zaman dizin
+    while true; do
+        durum="KAPALI"
+        cron_mevcut_satir > /dev/null 2>&1 && durum="AÇIK"
+
+        secim="$(tui_kutu --title "Otomatik rapor (cron)" --cancel-button "Geri" \
+            --menu "Otomatik rapor şu an: $durum" 13 "$TUI_G" 3 \
+            durum  "Zamanlanmış görevi göster" \
+            ekle   "Görev ekle veya zamanını değiştir" \
+            kaldir "Görevi kaldır")" || return 0
+
+        case "$secim" in
+            durum)
+                tui_calistir "Cron durumu" cron_durum
+                ;;
+            ekle)
+                zaman="$(tui_kutu --title "Cron zamanı" --inputbox \
+                    "dakika saat gün ay haftagünü (veya @daily, @weekly)\nÖrnek: 30 2 * * *  -> her gece 02:30" \
+                    10 "$TUI_G" "$CRON_ZAMANI")" || continue
+                dizin="$(tui_dizin_sor)" || continue
+                tui_calistir "Cron görevi" cron_ekle "$zaman" "$dizin"
+                ;;
+            kaldir)
+                tui_kutu --title "Onay" --defaultno \
+                    --yesno "Otomatik rapor görevi kaldırılsın mı?" 8 50 &&
+                    tui_calistir "Cron görevi" cron_kaldir
+                ;;
+        esac
+    done
+}
 
 # ---------------------------------------------------------------
 # tui_ana_menu
@@ -977,7 +1044,9 @@ tui_ana_menu() {
             duzelt "Herkese yazılabilir dosyaları düzelt" \
             izin   "Dosya iznini değiştir (chmod)" \
             sahip  "Dosya sahibini değiştir (chown)" \
+            sablon "Dizine izin şablonu uygula" \
             rapor  "Rapor üret ve görüntüle" \
+            cron   "Otomatik rapor (cron)" \
             log    "İşlem günlüğünü görüntüle" \
             cikis  "Çıkış")" || break
 
@@ -986,7 +1055,9 @@ tui_ana_menu() {
             duzelt) tui_riskli_duzelt ;;
             izin)   tui_izin_degistir ;;
             sahip)  tui_sahip_degistir ;;
+            sablon) tui_sablon ;;
             rapor)  tui_rapor ;;
+            cron)   tui_cron ;;
             log)    tui_log ;;
             cikis)  break ;;
         esac
