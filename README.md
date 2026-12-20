@@ -108,22 +108,20 @@ chmod +x izin-denetci.sh
 ./izin-denetci.sh --gui
 ```
 
-![GUI ana pencere](ekran-goruntuleri/gui-ana-menu.png)
+![GUI ana pencere](gui-ana-menu.png)
 
 Ana pencereden şu işlemler seçilebilir:
 
 - **Tarama:** Dizin ve tarama türü seçilir, sonuçlar listelenir.
 
-  ![GUI tarama](ekran-goruntuleri/gui-tarama.png)
+  ![GUI tarama](gui-tarama.png)
 
 - **Riskli dosyaları düzelt:** Bulunan dosyalar onay kutularıyla listelenir, seçilenlere önerilen izin uygulanır.
 
-  ![GUI düzeltme](ekran-goruntuleri/gui-duzelt.png)
+  ![GUI düzeltme](gui-duzelt.png)
 
 - **İzin / sahip değiştir:** Dosya seçilir, yeni izin (örn. `644`) veya sahip (örn. `ali:ogrenci`) girilir.
 - **Şablon uygula:** Önce değişecek dosyalar gösterilir, onaydan sonra uygulanır.
-
-  ![GUI şablon](ekran-goruntuleri/gui-sablon.png)
 
 - **Rapor, log ve cron:** Rapor üretilir ve gösterilir, log izlenir, otomatik rapor zamanlanır veya kaldırılır.
 
@@ -133,12 +131,20 @@ Ana pencereden şu işlemler seçilebilir:
 ./izin-denetci.sh --tui
 ```
 
-![TUI ana menü](ekran-goruntuleri/tui-ana-menu.png)
+![TUI ana menü](tui-ana-menu.png)
 
 TUI, GUI ile aynı işlevleri menüler üzerinden sunar. Grafik oturumu olmayan
 sunucularda veya SSH bağlantısında kullanılabilir.
 
-![TUI tarama sonucu](ekran-goruntuleri/tui-tarama.png)
+![TUI tarama sonucu](tui-tarama.png)
+
+Herkese yazılabilir dosyalar onay kutularıyla seçilip düzeltilebilir:
+
+![TUI düzeltme](tui-duzelt.png)
+
+İzin şablonu uygulanmadan önce değişecek izinler önizlenir:
+
+![TUI şablon önizleme](tui-sablon.png)
 
 ### 3. Komut Satırı Kipi (CLI)
 
@@ -162,7 +168,7 @@ sudo ./izin-denetci.sh --sahip ali:ogrenci a.txt  # Sahip değiştir (root gerek
 ./izin-denetci.sh --yardim                   # Tüm seçenekler
 ```
 
-![CLI örnek çıktı](ekran-goruntuleri/cli-tara.png)
+![CLI örnek çıktı](cli-tara.png)
 
 **Örnek tarama çıktısı:**
 
@@ -245,7 +251,7 @@ Tüm satır numaraları `izin-denetci.sh` dosyasına aittir (aksi belirtilmedik�
 linuxproject/
 ├── izin-denetci.sh       # Ana betik (tüm işlevler + GUI + TUI + CLI)
 ├── ayarlar.conf          # Ayar dosyası
-├── ekran-goruntuleri/    # README'deki ekran görüntüleri
+├── *.png                 # README'deki ekran görüntüleri
 ├── .gitignore
 └── README.md             # Bu dosya
 ```
