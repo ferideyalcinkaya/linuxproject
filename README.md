@@ -5,7 +5,7 @@
 BLM0365 Linux Araçları ve Kabuk Programlama, 2026-2027 Güz Dönemi Projesi
 Seçilen modül: **3.7 Dosya İzin Denetçisi**
 
-📺 **Tanıtım videosu:** [YouTube bağlantısı](VIDEO_LINKI_BURAYA)
+📺 **Tanıtım videosu:** [YouTube bağlantısı](https://www.youtube.com/watch?v=gJL1v_DNkew)
 
 ---
 
